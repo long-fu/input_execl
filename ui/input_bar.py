@@ -8,13 +8,15 @@ class InputBar(tk.Frame):
     def __init__(self, parent, on_submit: callable, on_cell_change: callable | None = None,
                  on_lock_toggle: callable | None = None,
                  on_clear_row: callable | None = None,
-                 on_undo: callable | None = None):
+                 on_undo: callable | None = None,
+                 on_formula_change: callable | None = None):
         super().__init__(parent)
         self._on_submit = on_submit
         self._on_cell_change = on_cell_change
         self._on_lock_toggle = on_lock_toggle
         self._on_clear_row = on_clear_row
         self._on_undo = on_undo
+        self._on_formula_change = on_formula_change
 
         # 列号
         tk.Label(self, text="列号:").pack(side=tk.LEFT, padx=(0, 2))
@@ -44,10 +46,15 @@ class InputBar(tk.Frame):
         self.undo_btn = tk.Button(self, text="撤销", command=self._handle_undo, width=6)
         self.undo_btn.pack(side=tk.LEFT, padx=(5, 0))
 
-        # 警戒值
-        tk.Label(self, text="警戒值:").pack(side=tk.LEFT, padx=(10, 2))
-        self.alert_entry = tk.Entry(self, width=6)
-        self.alert_entry.pack(side=tk.LEFT, padx=(0, 5))
+        # 公式
+        tk.Label(self, text="公式:").pack(side=tk.LEFT, padx=(10, 2))
+        self.formula_entry = tk.Entry(self, width=18)
+        self.formula_entry.pack(side=tk.LEFT, padx=(0, 5))
+        self.formula_entry.bind("<KeyRelease>", self._on_formula_key)
+
+        # 公式结果
+        self._formula_result = tk.Label(self, text="", fg="#0066cc")
+        self._formula_result.pack(side=tk.LEFT, padx=(0, 10))
 
         # 锁定行号复选框
         self._lock_var = tk.BooleanVar(value=False)
@@ -173,16 +180,23 @@ class InputBar(tk.Frame):
         self.row_entry.delete(0, tk.END)
         self.row_entry.insert(0, str(row))
 
-    def get_alert_threshold(self) -> int | None:
-        """返回警戒值，为空或非整数时返回 None"""
-        text = self.alert_entry.get().strip()
-        if not text:
-            return None
-        try:
-            n = int(text)
-            return n if n >= 0 else None
-        except ValueError:
-            return None
+    def get_alert_threshold(self, total: int) -> float | None:
+        """返回公式计算结果，失败返回 None"""
+        from core.formula_engine import FormulaEngine
+        text = self.formula_entry.get().strip()
+        return FormulaEngine.evaluate(text, total)
+
+    def _on_formula_key(self, event=None):
+        """公式编辑时实时更新结果和警戒"""
+        if self._on_formula_change:
+            self._on_formula_change()
+
+    def set_formula_result(self, text: str, is_error: bool = False):
+        """设置公式结果显示"""
+        self._formula_result.config(
+            text=text,
+            fg="#cc0000" if is_error else "#0066cc",
+        )
 
     def _on_lock_changed(self):
         """复选框切换锁定状态"""
@@ -204,12 +218,14 @@ class InputBar(tk.Frame):
         self._lock_var.set(True)
         self.row_entry.config(state="readonly", bg="#d9d9d9", fg="#666666")
         self.submit_btn.config(state=tk.NORMAL)
+        self.formula_entry.config(state="normal")
 
     def unlock_row(self):
         """解锁行号输入框"""
         self._lock_var.set(False)
         self.row_entry.config(state="normal", bg="white", fg="black")
         self.submit_btn.config(state=tk.DISABLED)
+        self.formula_entry.config(state="disabled")
 
     def set_value(self, val):
         self.value_entry.delete(0, tk.END)

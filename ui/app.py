@@ -64,6 +64,7 @@ class App:
             on_lock_toggle=self._on_lock_toggle,
             on_clear_row=self._on_clear_row,
             on_undo=self._undo,
+            on_formula_change=self._on_formula_change,
         )
         self.input_bar.pack(fill=tk.X, padx=10, pady=(10, 2))
 
@@ -299,6 +300,7 @@ class App:
             msg += " (覆盖非数字原值)"
         self._update_status(msg)
         self._update_alert_list()
+        self._update_formula_result()
 
     def _on_cell_change(self, col: int, row: int):
         """输入栏列号/行号变化时高亮对应单元格"""
@@ -338,6 +340,7 @@ class App:
         self._update_row_sum()
         self._update_status()
         self._update_alert_list()
+        self._update_formula_result()
 
     def _on_lock_toggle(self, locked: bool):
         """复选框切换固定行模式"""
@@ -366,6 +369,7 @@ class App:
         self._log_text.config(state=tk.DISABLED)
         self._update_status(f"已清空第 {r} 行")
         self._update_alert_list()
+        self._update_formula_result()
 
     def _undo(self):
         """撤销最近一次录入"""
@@ -389,6 +393,7 @@ class App:
         self.input_bar.clear_value()
         self.input_bar.focus_column()
         self._update_alert_list()
+        self._update_formula_result()
 
     def _log_entry(self, col_label: str, row: int, value):
         """追加输入记录到右侧面板"""
@@ -414,11 +419,29 @@ class App:
                 return
         self.input_bar.set_row_sum(0)
 
+    def _get_row_total(self) -> int:
+        """计算固定行合计"""
+        if not self.navigator.fixed_row:
+            return 0
+        matrix = self.handler.get_matrix()
+        r = self.navigator.fixed_row - 1
+        if r < 0 or r >= len(matrix):
+            return 0
+        total = 0
+        for val in matrix[r]:
+            if val is not None and str(val).strip() != "":
+                try:
+                    total += int(val)
+                except (ValueError, TypeError):
+                    pass
+        return total
+
     def _compute_alert_cols(self) -> set[int]:
         """计算需要标红的列集合（仅在固定行模式下生效）"""
         if self.navigator.mode != MODE_FIXED_ROW or not self.navigator.fixed_row:
             return set()
-        threshold = self.input_bar.get_alert_threshold()
+        total = self._get_row_total()
+        threshold = self.input_bar.get_alert_threshold(total)
         if threshold is None:
             return set()
         matrix = self.handler.get_matrix()
@@ -443,7 +466,8 @@ class App:
         if self.navigator.mode != MODE_FIXED_ROW or not self.navigator.fixed_row:
             self._alert_text.config(state=tk.DISABLED)
             return
-        threshold = self.input_bar.get_alert_threshold()
+        total = self._get_row_total()
+        threshold = self.input_bar.get_alert_threshold(total)
         if threshold is None:
             self._alert_text.config(state=tk.DISABLED)
             return
@@ -468,6 +492,29 @@ class App:
             self._alert_text.insert(tk.END, "\n".join(lines))
         self._alert_text.config(state=tk.DISABLED)
 
+    def _on_formula_change(self):
+        """公式编辑回调：刷新警戒显示"""
+        self._update_formula_result()
+        self._refresh_table()
+        self._update_alert_list()
+
+    def _update_formula_result(self):
+        """更新公式结果显示"""
+        if self.navigator.mode != MODE_FIXED_ROW or not self.navigator.fixed_row:
+            self.input_bar.set_formula_result("")
+            return
+        total = self._get_row_total()
+        threshold = self.input_bar.get_alert_threshold(total)
+        if threshold is None:
+            formula_text = self.input_bar.formula_entry.get().strip()
+            if formula_text:
+                self.input_bar.set_formula_result("公式错误", is_error=True)
+            else:
+                self.input_bar.set_formula_result("")
+        else:
+            display = str(int(threshold)) if threshold == int(threshold) else f"{threshold:.1f}"
+            self.input_bar.set_formula_result(f"= {display}")
+
     # ── 辅助方法 ──
 
     def _refresh_table(self):
@@ -485,6 +532,7 @@ class App:
         self._update_row_sum()
         self._update_status()
         self._update_alert_list()
+        self._update_formula_result()
 
     def _update_title(self):
         fp = self.handler.filepath
